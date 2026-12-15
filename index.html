@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.json">
+<title>Mis deudas</title>
+<style>
+ body{font-family:sans-serif;background:#111;color:#eee;margin:0;padding:16px}
+ h1{font-size:20px}h2{font-size:16px;margin:0 0 6px}
+ .card{background:#1c1c1e;border-radius:12px;padding:14px;margin-bottom:12px}
+ .row{display:flex;justify-content:space-between;margin:4px 0}
+ input,select,button{width:100%;padding:10px;border-radius:8px;border:1px solid #333;background:#000;color:#fff;box-sizing:border-box;margin:4px 0;font-size:15px}
+ button{background:#2563eb;border:none}
+ button.sec{background:#333}
+ button.del{background:#7f1d1d}
+ .total{font-size:24px;font-weight:bold;color:#f87171}
+ .ok{color:#4ade80}
+ small{color:#999}
+ details{margin-top:8px}
+</style>
+</head>
+<body>
+<h1>Mis deudas</h1>
+
+<div class="card">
+ <small>Deuda total actual</small>
+ <div class="total" id="total">$0</div>
+ <div class="row"><span>Deuda inicial registrada</span><span id="inicial">$0</span></div>
+ <div class="row"><span>Lo que has bajado</span><span id="bajado" class="ok">$0</span></div>
+</div>
+
+<div id="lista"></div>
+
+<details class="card">
+ <summary>Agregar deuda</summary>
+ <input id="nombre" placeholder="Nombre (ej: Tarjeta Banco X)">
+ <select id="tipo">
+  <option value="tarjeta">Tarjeta de crédito</option>
+  <option value="consumo">Crédito de consumo</option>
+ </select>
+ <input id="saldo" type="number" placeholder="Total adeudado hoy">
+ <input id="cuota" type="number" placeholder="Valor cuota mensual">
+ <input id="interes" type="number" step="0.01" placeholder="Interés mensual % (opcional)">
+ <button onclick="agregar()">Guardar deuda</button>
+</details>
+
+<small>Los datos quedan solo en este teléfono.</small>
+
+<script>
+let deudas=JSON.parse(localStorage.getItem('deudas')||'[]');
+const guardar=()=>localStorage.setItem('deudas',JSON.stringify(deudas));
+const $=n=>'$'+Math.round(n).toLocaleString('es-CL');
+const mesActual=()=>new Date().toISOString().slice(0,7);
+
+function agregar(){
+ const d={
+  id:Date.now(),
+  nombre:document.getElementById('nombre').value||'Deuda',
+  tipo:document.getElementById('tipo').value,
+  inicial:parseFloat(document.getElementById('saldo').value)||0,
+  saldo:parseFloat(document.getElementById('saldo').value)||0,
+  cuota:parseFloat(document.getElementById('cuota').value)||0,
+  interes:parseFloat(document.getElementById('interes').value)||0,
+  pagos:[]
+ };
+ deudas.push(d);guardar();pintar();
+ ['nombre','saldo','cuota','interes'].forEach(i=>document.getElementById(i).value='');
+}
+
+function pagar(id){
+ const inp=document.getElementById('pago'+id);
+ const monto=parseFloat(inp.value);
+ if(!monto||monto<=0)return;
+ const d=deudas.find(x=>x.id===id);
+ d.saldo=Math.max(0,d.saldo-monto);
+ d.pagos.push({mes:mesActual(),monto});
+ guardar();pintar();
+}
+
+function borrar(id){
+ if(!confirm('¿Borrar esta deuda?'))return;
+ deudas=deudas.filter(x=>x.id!==id);guardar();pintar();
+}
+
+function proyeccion(d){
+ if(d.saldo<=0)return 'Pagada';
+ const ult=d.pagos.slice(-3).map(p=>p.monto);
+ const prom=ult.length?ult.reduce((a,b)=>a+b,0)/ult.length:d.cuota;
+ if(!prom)return 'Anota un pago para proyectar';
+ let s=d.saldo,m=0;
+ const i=d.interes/100;
+ while(s>0&&m<600){s=s*(1+i)-prom;m++}
+ return m>=600?'Con ese pago la deuda no baja':'Unos '+m+' meses al ritmo actual';
+}
+
+function pintar(){
+ const cont=document.getElementById('lista');cont.innerHTML='';
+ let tot=0,ini=0;
+ deudas.forEach(d=>{
+  tot+=d.saldo;ini+=d.inicial;
+  const pagadoMes=d.pagos.filter(p=>p.mes===mesActual()).reduce((a,b)=>a+b.monto,0);
+  const hist=d.pagos.slice(-6).reverse().map(p=>`<div class="row"><small>${p.mes}</small><small>${$(p.monto)}</small></div>`).join('');
+  cont.innerHTML+=`<div class="card">
+   <h2>${d.nombre}</h2><small>${d.tipo==='tarjeta'?'Tarjeta de crédito':'Crédito de consumo'}</small>
+   <div class="row"><span>Falta pagar</span><b>${$(d.saldo)}</b></div>
+   <div class="row"><span>Cuota del mes</span><span>${$(d.cuota)}</span></div>
+   <div class="row"><span>Pagado este mes</span><span class="ok">${$(pagadoMes)}</span></div>
+   <div class="row"><span>Proyección</span><span>${proyeccion(d)}</span></div>
+   <input id="pago${d.id}" type="number" placeholder="Cuánto pagué (mínimo, cuota o total)">
+   <button onclick="pagar(${d.id})">Anotar pago</button>
+   <details><summary>Últimos pagos</summary>${hist||'<small>Sin pagos aún</small>'}</details>
+   <button class="del" onclick="borrar(${d.id})">Borrar deuda</button>
+  </div>`;
+ });
+ document.getElementById('total').textContent=$(tot);
+ document.getElementById('inicial').textContent=$(ini);
+ document.getElementById('bajado').textContent=$(Math.max(0,ini-tot));
+}
+
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+pintar();
+</script>
+</body>
+</html>
